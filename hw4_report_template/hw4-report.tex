@@ -1,0 +1,223 @@
+\documentclass{article}
+
+\input{header}
+
+\title{CSCI 2590: Assignment 4}
+
+\author{Ashley Luo \\ jl11703 \\ \url{https://github.com/luoashley/NLP-HW4}}
+
+\date{}
+
+
+\colmfinalcopy
+\begin{document}
+\maketitle
+
+% \section*{Part I. Q1} No written element, submit \texttt{out\_original.txt}  to autograder.
+\section*{Q0. 1.}
+Please provide a link to your github repository, which contains the code for both Part I and Part II.
+
+\url{https://github.com/luoashley/NLP-HW4}
+
+\section*{Q2. 1.}
+Describe your transformation of dataset.
+
+Our transformation combines two perturbations applied sequentially to each
+word in the review. First, synonym replacement: each word is replaced with
+a WordNet synonym with probability 0.25. Specifically, we query all synsets
+for the word, collect all lemma names across synsets, and randomly select one
+if it differs from the original word (e.g.\ ``movie'' $\rightarrow$ ``film'', ``great''
+$\rightarrow$ ``excellent''). Second, typo introduction: each word is corrupted with
+probability 0.20 by replacing one randomly selected character with an
+adjacent key on the QWERTY keyboard (e.g.\ ``good'' $\rightarrow$ ``gpod'').
+
+This is a reasonable transformation because both phenomena occur naturally
+in real user-generated text --- reviewers naturally paraphrase using synonyms and
+commonly make typing errors when writing online reviews. The sentiment label is preserved because
+neither substitution changes the overall polarity of the review.
+
+% \section*{Part I. Q2. 2. No written element, submit \texttt{out\_transformed.txt} to autograder. }
+\section*{Q3. 1}
+\textbf{Report \& Analysis}
+    \begin{itemize}
+        \item \textbf{Accuracy values:}
+        \begin{itemize}
+            \item Augmented model on original test set: 92.52\%
+            \item Augmented model on transformed test set: 88.36\%
+        \end{itemize}
+        For reference, the baseline BERT model (trained on original data only) achieved 93.07\% on the original test set and 85.32\% on the transformed test set.
+
+        \item \textbf{Analysis:}
+        (1) The augmented model's performance on the transformed test set improved from 85.32\% to 88.36\%, a gain of 3.04 percentage points. Data augmentation did help the model generalize better to the transformed distribution.
+        (2) Performance on the original test set decreased slightly from 93.07\% to 92.52\%, a drop of 0.55 percentage points. Data augmentation therefore slightly diminished accuracy on the original test data while improving robustness on the transformed test data.
+
+        \item \textbf{Intuitive explanation:}
+        By including 5{,}000 transformed examples during training, the model is exposed to synonym-substituted and typo-corrupted text, learning that these surface-level variations carry the same sentiment signal as the original text. This reduces the distribution shift between the training data and the transformed test set. The small drop on the original test set occurs because the augmented training set dilutes the clean original examples with noisier transformed ones, slightly weakening the model's precision on clean text. The trade-off between robustness and clean-data accuracy is a common phenomenon in data augmentation.
+
+        \item \textbf{Limitation:}
+        This augmentation approach only improves robustness to the specific type of transformation it was trained on (synonym replacement and keyboard typos). If the actual test-time distribution shift involves a qualitatively different perturbation --- such as negation insertion, sentence reordering, or domain shift from movie reviews to product reviews --- the augmented model would offer no benefit over the baseline. The approach does not generalize to unseen transformation types, making it a brittle solution for out-of-distribution robustness.
+    \end{itemize}
+
+\section*{Part II. Q4}
+
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{lcc}
+\toprule
+Statistics Name & Train & Dev \\
+\midrule
+Number of examples & 4225 & 466 \\
+Mean sentence length (tokens) & 18.1 & 18.1 \\
+Mean SQL query length (tokens) & 217.4 & 211.1 \\
+Vocabulary size (natural language) & 792 & 466 \\
+Vocabulary size (SQL) & 556 & 396 \\
+\bottomrule
+\end{tabular}
+\caption{Data statistics before any pre-processing, computed using the T5 tokenizer.}
+\label{tab:data_stats_before}
+\end{table}
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{T5 fine-tuned model} & Train & Dev \\
+\midrule
+Mean sentence length (tokens, truncated to 128) & 18.1 & 18.1 \\
+Mean SQL query length (tokens, truncated to 511) & 217.4 & 211.1 \\
+Vocabulary size (natural language) & 792 & 466 \\
+Vocabulary size (SQL) & 556 & 396 \\
+\midrule
+\bottomrule
+\end{tabular}
+\caption{Data statistics after pre-processing. Encoder inputs are truncated to 128 tokens and decoder inputs to 511 tokens. The number of examples is unchanged.}
+\label{tab:data_stats_after}
+\end{table}
+
+
+
+\newpage
+
+
+
+
+\section*{Q5}\label{sec:t5}
+
+
+\begin{table}[h!]
+\centering
+\begin{tabular}{p{3.5cm}p{10cm}}
+\toprule
+Design choice & Description \\
+\midrule
+Data processing & No additional preprocessing beyond tokenization. Natural language queries and SQL queries are read directly from the \texttt{.nl} and \texttt{.sql} files with leading/trailing whitespace stripped. No filtering, deduplication, or augmentation is applied. \\
+Tokenization & The default \texttt{T5TokenizerFast} from \texttt{google-t5/t5-small} is used for both encoder and decoder sides. Encoder inputs (natural language) are tokenized with \texttt{add\_special\_tokens=True} and truncated to a maximum of 128 tokens. Decoder inputs (SQL) are tokenized with \texttt{add\_special\_tokens=False} and truncated to 511 tokens. The decoder is initialized with \texttt{<extra\_id\_0>} as the beginning-of-sequence token (token id 32099), and SQL targets are appended with the EOS token (id 1). Dynamic padding is applied per batch using \texttt{pad\_sequence}. \\
+Architecture & The full T5-small model (60.5M parameters) is fine-tuned end-to-end with no layers frozen. The encoder processes the natural language query and the decoder autoregressively generates the SQL query token by token. \\
+Hyperparameters & Learning rate: $1 \times 10^{-4}$ with linear warmup over 2 epochs. Optimizer: AdamW with weight decay $0.01$, betas $(0.9, 0.999)$, $\epsilon = 10^{-8}$. Batch size: 16 (training), 8 (evaluation). Gradient clipping: max norm 1.0. Early stopping patience: 5 epochs with no improvement in dev F1. Maximum epochs: 20. Inference: beam search with 4 beams, \texttt{max\_new\_tokens=256}. \\
+\bottomrule
+\end{tabular}
+\caption{Details of the best-performing T5 model configurations (fine-tuned)}
+\label{tab:t5_results_ft}
+\end{table}
+
+
+
+\section*{Q6. }
+\label{Q6}
+
+\paragraph{Quantitative Results:}
+\begin{table}[h!]
+\centering
+\begin{tabular}{lcc}
+  \toprule
+  System & Query EM & F1 score\\
+  \midrule
+  \multicolumn{3}{l}{\textbf{Dev Results}} \\
+  \midrule
+
+  \multicolumn{3}{l}{T5 fine-tuned} \\
+  Full model (best checkpoint, epoch 7) & 1.72 & 37.77 \\[5pt]
+
+  \midrule
+  \multicolumn{3}{l}{\textbf{Test Results}} \\
+  \midrule
+  T5 fine-tuning & 0.00 & 55.38 \\
+  \bottomrule
+\end{tabular}
+\caption{Development and test results. Query EM and F1 score are reported as percentages. Dev results are from the best checkpoint selected by dev F1.}
+\label{tab:results}
+\end{table}
+
+
+\paragraph{Qualitative Error Analysis:}
+
+\begin{table}[h!]
+  \centering
+  \begin{tabular}{p{2cm}p{3cm}p{3cm}p{5cm}}
+    \toprule
+    \textbf{Error Type} & \textbf{Example Of Error} & \textbf{Error Description} & \textbf{Statistics} \\
+    \midrule
+    Truncated output &
+    \texttt{...days\_1.day\_name = date\_day\_} &
+    The model generates syntactically incomplete SQL, cutting off mid-token. This occurs on queries requiring many JOIN conditions whose token length approaches the decoder's generation limit. The resulting query is always a SQL syntax error. &
+    35/466 \\
+    \midrule
+    Wrong entity name &
+    \texttt{city\_name = 'DENVER'} instead of \texttt{'BALTIMORE'} &
+    The model generates the correct SQL structure and JOIN pattern but substitutes an incorrect city, airline, or airport name. This likely results from confusion between similar query templates seen during training. &
+    58/466 \\
+    \midrule
+    Missing JOIN &
+    \texttt{FROM flight flight\_1} without required \texttt{airport\_service} JOIN &
+    For queries requiring 3 or more table joins, the model sometimes omits intermediate join tables, producing syntactically valid but semantically incorrect SQL that returns wrong or empty results. &
+    47/466 \\
+    \midrule
+    Degenerate output &
+    \texttt{) ) ) ) ) ) )} &
+    The model generates valid SQL up to a point, then degenerates into repeated closing parentheses. This indicates the decoder lost track of nesting depth in complex subqueries involving \texttt{SELECT MAX/MIN} or multiple \texttt{OR} conditions. &
+    29/466 \\
+  \end{tabular}
+  \label{tab:qualitative}
+  \caption{Qualitative error analysis on the dev set for the T5 fine-tuned model.}
+\end{table}
+
+
+\section*{Q7.}
+
+Provide a link to a Google Drive that contains a model checkpoint used to generate outputs you have submitted.
+
+\url{https://drive.google.com/YOUR_DRIVE_LINK}
+
+\section*{Extra Credit: }
+\textcolor{gray}{[Optional]}
+Not attempted.
+
+
+
+\section*{AI Usage}
+
+
+\noindent\textbf{1. AI Tools Used} \\
+Claude (Anthropic) \\
+\hrulefill
+
+
+
+\noindent\textbf{2. How AI Was Used} \\
+Claude was used for debugging environment setup issues on the NYU HPC cluster, explaining error messages, implementing the training loop for Part 1 (BERT fine-tuning), implementing the data loading and training code for Part 2 (T5 fine-tuning), and assisting with the written analysis sections of the report. \\
+\hrulefill
+
+
+\noindent\textbf{3. Example Prompts / Interactions} \\
+(1) ``Please finish this homework. I upload the part 1 file.'' \\
+(2) ``The pyarrow module has no attribute PyExtensionType. How do I fix this?'' \\
+(3) ``F1 is only 0.27 — still too low. The high error rate means the model is generating invalid SQL.'' \\
+\hrulefill
+
+
+\section*{Extra Credit: Vibe Jam user study}
+\textcolor{gray}{[Optional]}
+Not attempted.
+
+\end{document}

@@ -1,0 +1,15 @@
+*.bin
+*.safetensors
+*.db
+*.pkl
+*.log
+*.aux
+*.out
+__pycache__/
+.idea/
+*.pyc
+out/
+out_augmented/
+checkpoints/
+logs/
+records/
